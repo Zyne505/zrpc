@@ -3,14 +3,8 @@ package io.github.zrpc.ui.console
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -19,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.zrpc.data.ActivityBuilder
@@ -29,6 +22,7 @@ import io.github.zrpc.data.RpcConfig
 import io.github.zrpc.rpc.ConsolePlatform
 import io.github.zrpc.rpc.RpcMode
 import io.github.zrpc.ui.LocalContainer
+import io.github.zrpc.ui.components.RunBar
 import io.github.zrpc.ui.components.ZrpcScaffold
 import io.github.zrpc.ui.components.PresencePreview
 import io.github.zrpc.ui.components.ScreenColumn
@@ -75,12 +69,7 @@ fun ConsoleRpcScreen(settings: AppSettings, onBack: () -> Unit) {
         title = RpcMode.CONSOLE.title,
         onBack = onBack,
         bottomBar = {
-            BottomAppBar {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (isRunning) OutlinedButton(onClick = container.controller::stop, modifier = Modifier.weight(1f)) { Text("Stop") }
-                    Button(onClick = ::apply, enabled = c.game.isNotBlank(), modifier = Modifier.weight(1f)) { Text(if (isRunning) "Update" else "Start") }
-                }
-            }
+            RunBar(isRunning, c.game.isNotBlank(), if (isRunning) "Update" else "Start", container.controller::stop, ::apply)
         },
     ) { padding ->
         ScreenColumn(padding) {

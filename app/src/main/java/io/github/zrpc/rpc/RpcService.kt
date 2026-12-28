@@ -1,5 +1,6 @@
 package io.github.zrpc.rpc
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.PowerManager
+import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LifecycleService
@@ -18,12 +20,14 @@ import io.github.zrpc.ZrpcApp
 import io.github.zrpc.MainActivity
 import io.github.zrpc.R
 import io.github.zrpc.data.AppSettings
+import io.github.zrpc.data.StartTime
 import io.github.zrpc.discord.gateway.DiscordGateway
 import io.github.zrpc.discord.gateway.GatewayClient
 import io.github.zrpc.discord.gateway.GatewayState
 import io.github.zrpc.discord.model.Activity
 import io.github.zrpc.discord.model.Presence
 import io.github.zrpc.log.AppLog
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,7 +38,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Date
 
 /**
  * Foreground service that owns the gateway connection while any RPC mode is
@@ -125,7 +132,18 @@ class RpcService : LifecycleService() {
         val composer = container.composer
         val activities: Flow<Activity?> = when (newMode) {
             RpcMode.CUSTOM -> settings.distinctUntilChanged { a, b -> a.lastCustom == b.lastCustom && a.applicationId == b.applicationId && a.allowImageUpload == b.allowImageUpload }
-                .mapLatest { composer.custom(it.lastCustom, it) }
+                .transformLatest { s ->
+                    val at = StartTime.scheduled(s.lastCustom)
+                    if (at == null) {
+                        emit(composer.custom(s.lastCustom, s))
+                    } else {
+                        emit(null) // nothing shows until the picked time
+                        // Upload pictures now so the presence appears on time.
+                        val ready = composer.custom(s.lastCustom, s)
+                        waitUntil(at)
+                        emit(ready)
+                    }
+                }
             RpcMode.CONSOLE -> settings.distinctUntilChanged { a, b -> a.console == b.console && a.applicationId == b.applicationId }
                 .mapLatest { composer.console(it.console, it) }
             RpcMode.APPS -> {
@@ -134,18 +152,18 @@ class RpcService : LifecycleService() {
                     .distinctUntilChanged { a, b -> a.first == b.first && a.second.enabledApps == b.second.enabledApps && a.second.applicationId == b.second.applicationId }
                     .mapLatest { (pkg, s) -> composer.app(pkg, s) }
             }
-            RpcMode.MEDIA -> combine(container.mediaWatcher.media(), settings) { m, s -> m to s }
-                .mapLatest { (m, s) -> composer.media(m, s) }
+            RpcMode.MEDIA -> combine(container.mediaWatcher.media(), settings, covers()) { m, s, c -> Triple(m, s, c) }
+                .mapLatest { (m, s, c) -> composer.media(m, s, c.takeIf { it.artId == m?.artId }?.image) }
             RpcMode.EXPERIMENTAL -> {
                 val fg = if (container.appDetector.hasPermission()) container.appDetector.foreground() else flowOf(null)
-                combine(fg, container.mediaWatcher.media(), settings) { pkg, m, s -> Triple(pkg, m, s) }
-                    .mapLatest { (pkg, m, s) -> composer.experimental(pkg, m, s) }
+                combine(combine(fg, settings) { pkg, s -> pkg to s }, container.mediaWatcher.media(), covers()) { (pkg, s), m, c -> Triple(pkg to s, m, c) }
+                    .mapLatest { (app, m, c) -> composer.experimental(app.first, m, app.second, c.takeIf { it.artId == m?.artId }?.image) }
             }
         }
 
         modeJob = lifecycleScope.launch {
             combine(activities, settings.map { it.status }.distinctUntilChanged()) { a, status -> a to status }
-                .distinctUntilChanged()
+                .distinctUntilChanged { (a1, s1), (a2, s2) -> s1 == s2 && sameActivity(a1, a2) }
                 .collect { (activity, status) ->
                     container.controller.setActivity(activity)
                     gateway.setPresence(Presence(activities = listOfNotNull(activity), status = status))
@@ -153,6 +171,65 @@ class RpcService : LifecycleService() {
                 }
         }
     }
+
+    /** Song timers are recomputed on every event and wobble a little; that alone isn't worth an update. */
+    private fun sameActivity(a: Activity?, b: Activity?): Boolean {
+        if (a == null || b == null) return a == b
+        fun near(x: Long?, y: Long?) = if (x == null || y == null) x == y else kotlin.math.abs(x - y) < TIMER_WOBBLE_MS
+        return a.copy(timestamps = null) == b.copy(timestamps = null) &&
+            near(a.timestamps?.start, b.timestamps?.start) && near(a.timestamps?.end, b.timestamps?.end)
+    }
+
+    private class Cover(val artId: Int, val image: String?)
+
+    /**
+     * Album art as its own flow. The song title goes out right away and the cover
+     * follows when Discord can load it. Play/pause/seek don't restart an upload;
+     * a new cover does.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun covers(): Flow<Cover> = combine(container.mediaWatcher.media(), container.settings.settings) { m, s -> m to s }
+        .distinctUntilChanged { (m1, s1), (m2, s2) ->
+            m1?.artId == m2?.artId && s1.uploadAlbumArt == s2.uploadAlbumArt &&
+                s1.allowImageUpload == s2.allowImageUpload && s1.applicationId == s2.applicationId
+        }
+        .transformLatest { (m, s) ->
+            emit(Cover(m?.artId ?: 0, null))
+            if (m?.art == null || !s.uploadAlbumArt || !s.allowImageUpload) return@transformLatest
+            repeat(COVER_TRIES) { attempt ->
+                if (attempt > 0) delay(COVER_RETRY_MS)
+                val image = container.composer.cover(m, s)
+                if (image != null) {
+                    emit(Cover(m.artId, image))
+                    return@transformLatest
+                }
+            }
+        }
+
+    /** Waits for a wall-clock time. The alarm wakes the CPU, the loop covers clock changes. */
+    private suspend fun waitUntil(at: Long) {
+        val alarms = getSystemService(AlarmManager::class.java)
+        val fired = CompletableDeferred<Unit>()
+        val listener = AlarmManager.OnAlarmListener { fired.complete(Unit) }
+        container.controller.setScheduledFor(at)
+        updateNotification()
+        AppLog.i(TAG, "Presence scheduled for ${timeText(at)}")
+        // Listener alarms need no exact-alarm permission.
+        runCatching { alarms.setExact(AlarmManager.RTC_WAKEUP, at, "Zrpc:start", listener, null) }
+        try {
+            while (true) {
+                val left = at - System.currentTimeMillis()
+                if (left <= 0) break
+                if (withTimeoutOrNull(left.coerceAtMost(SCHEDULE_CHECK_MS)) { fired.await() } != null) break
+            }
+            AppLog.i(TAG, "Scheduled time reached, showing the presence")
+        } finally {
+            alarms.cancel(listener)
+            container.controller.setScheduledFor(null)
+        }
+    }
+
+    private fun timeText(ms: Long): String = DateFormat.getTimeFormat(this).format(Date(ms))
 
     private fun stopEverything() {
         modeJob?.cancel()
@@ -245,7 +322,8 @@ class RpcService : LifecycleService() {
             this, 1, Intent(this, RpcService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val status = when (state) {
+        val scheduled = container.controller.scheduledFor.value
+        val status = if (scheduled != null) "Starts at ${timeText(scheduled)}" else when (state) {
             is GatewayState.Connected -> container.controller.activity.value?.name?.let { "Showing: $it" } ?: "Connected"
             GatewayState.Connecting -> "Connecting…"
             is GatewayState.Reconnecting -> "Reconnecting…"
@@ -271,6 +349,10 @@ class RpcService : LifecycleService() {
         private const val CHANNEL = "rpc"
         private const val NOTIF_ID = 42
         private const val TAG = "RpcService"
+        private const val COVER_TRIES = 4
+        private const val COVER_RETRY_MS = 6_000L
+        private const val TIMER_WOBBLE_MS = 2_000L
+        private const val SCHEDULE_CHECK_MS = 15_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
         private const val WAKE_LOCK_RENEW_MS = 60 * 60 * 1000L
     }

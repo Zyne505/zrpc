@@ -94,11 +94,11 @@ class AppDetector(private val context: Context) {
             }
         }
 
-        fun bitmapToPng(b: Bitmap, max: Int = 512): ByteArray {
+        fun bitmapToJpeg(b: Bitmap, max: Int = 512): ByteArray {
             val scale = minOf(1f, max.toFloat() / maxOf(b.width, b.height))
             val s = if (scale < 1f) Bitmap.createScaledBitmap(b, (b.width * scale).toInt(), (b.height * scale).toInt(), true) else b
             return ByteArrayOutputStream().use { out ->
-                s.compress(Bitmap.CompressFormat.PNG, 95, out)
+                s.compress(Bitmap.CompressFormat.JPEG, 85, out)
                 out.toByteArray()
             }
         }

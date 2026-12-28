@@ -29,9 +29,11 @@ data class MediaInfo(
     val positionMs: Long,
     val durationMs: Long,
     val art: Bitmap?,
+    /** Changes when the picture does; players often send the new cover after the new title. */
+    val artId: Int = 0,
 ) {
     /** Identity used to avoid re-sending identical presences. */
-    val key: String get() = "$packageName|$title|$artist|$album|$isPlaying|${positionMs / 5000}"
+    val key: String get() = "$packageName|$title|$artist|$album|$isPlaying|$artId|${positionMs / 5000}"
 }
 
 class MediaWatcher(private val context: Context) {
@@ -94,6 +96,7 @@ class MediaWatcher(private val context: Context) {
                 it.position + (elapsed * it.playbackSpeed).toLong()
             } else it.position
         } ?: 0L
+        val art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
         return MediaInfo(
             packageName = c.packageName,
             title = title,
@@ -104,7 +107,18 @@ class MediaWatcher(private val context: Context) {
             isPlaying = state?.state == PlaybackState.STATE_PLAYING,
             positionMs = pos.coerceAtLeast(0),
             durationMs = md.getLong(MediaMetadata.METADATA_KEY_DURATION),
-            art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART),
+            art = art,
+            artId = art?.let(::fingerprint) ?: 0,
         )
     }
+
+    /** Cheap content id from an 8x8 grid of pixels (the player sends a new Bitmap object every time). */
+    private fun fingerprint(b: Bitmap): Int = runCatching {
+        val soft = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+        var h = 31 * soft.width + soft.height
+        for (y in 0 until 8) for (x in 0 until 8) {
+            h = 31 * h + soft.getPixel((2 * x + 1) * soft.width / 16, (2 * y + 1) * soft.height / 16)
+        }
+        h
+    }.getOrDefault(1)
 }

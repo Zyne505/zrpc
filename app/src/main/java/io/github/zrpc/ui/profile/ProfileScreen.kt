@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
@@ -31,13 +29,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import coil.compose.AsyncImage
 import io.github.zrpc.R
 import io.github.zrpc.log.AppLog
 import io.github.zrpc.security.AppLock
@@ -47,6 +43,7 @@ import io.github.zrpc.security.WebSessionWiper
 import io.github.zrpc.security.findActivity
 import io.github.zrpc.ui.LocalContainer
 import io.github.zrpc.ui.components.InfoCard
+import io.github.zrpc.ui.components.UserAvatar
 import io.github.zrpc.ui.components.ZrpcScaffold
 import io.github.zrpc.ui.components.ScreenColumn
 import io.github.zrpc.ui.components.SectionCard
@@ -80,7 +77,7 @@ fun ProfileScreen(onBack: () -> Unit) {
     ZrpcScaffold(title = "Profile", onBack = onBack) { padding ->
         ScreenColumn(padding) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(user?.avatarUrl(256), null, Modifier.size(72.dp).clip(CircleShape))
+                UserAvatar(user, 80.dp, ring = MaterialTheme.colorScheme.surface)
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(user?.displayName ?: "…", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

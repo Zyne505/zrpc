@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,9 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,14 +32,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.zrpc.discord.model.Activity
 import io.github.zrpc.discord.model.ActivityType
 import io.github.zrpc.discord.model.DiscordUser
+import io.github.zrpc.ui.theme.OnlineGreen
 import kotlinx.coroutines.delay
 
 /** Turns a resolved asset (mp:external/..., app asset id, URL, content://) into something Coil can load. */
@@ -62,26 +68,28 @@ fun PresencePreview(
     smallModel: Any? = assetModel(activity?.assets?.smallImage, activity?.applicationId),
     modifier: Modifier = Modifier,
 ) {
+    val card = MaterialTheme.colorScheme.surfaceContainerHigh
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = card,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = user?.avatarUrl(128),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+        Column(Modifier.padding(bottom = 16.dp)) {
+            // Banner with the avatar overlapping it, like a Discord profile.
+            Box(Modifier.fillMaxWidth().height(94.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(60.dp).background(
+                        Brush.linearGradient(listOf(Color(0xFF6C63FF), Color(0xFF2B1F9E)))
+                    )
                 )
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(user?.displayName ?: "You", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(user?.username ?: "preview", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(Modifier.align(Alignment.BottomStart).padding(start = 14.dp)) {
+                    UserAvatar(user, 60.dp, ring = card)
                 }
+            }
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
+                Text(user?.displayName ?: "You", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(user?.username ?: "preview", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (activity == null) {
                 Text("No activity", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,9 +97,8 @@ fun PresencePreview(
             }
             val type = ActivityType.fromCode(activity.type)
             Text(
-                type.label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
+                type.label,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,11 +108,11 @@ fun PresencePreview(
                             model = largeModel,
                             contentDescription = activity.assets?.largeText,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)),
+                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)),
                         )
                     } else {
                         Box(
-                            Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                            Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Filled.SportsEsports, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
                     }
@@ -119,7 +126,7 @@ fun PresencePreview(
                                 .align(Alignment.BottomEnd)
                                 .offset(4.dp, 4.dp)
                                 .clip(CircleShape)
-                                .border(3.dp, MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
+                                .border(3.dp, card, CircleShape),
                         )
                     }
                 }
@@ -135,9 +142,34 @@ fun PresencePreview(
                 }
             }
             activity.buttons?.forEach { label ->
-                OutlinedButton(onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = true) { Text(label) }
+                FilledTonalButton(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text(label) }
+            }
             }
         }
+    }
+}
+
+/** Avatar with the green presence dot from the app icon. [ring] is the color behind it. */
+@Composable
+fun UserAvatar(user: DiscordUser?, size: Dp, ring: Color, dot: Color = OnlineGreen) {
+    Box(Modifier.size(size)) {
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape).background(ring).padding(size / 15)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Shown until the picture loads.
+            Text(
+                (user?.displayName ?: "Z").take(1).uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            AsyncImage(user?.avatarUrl(256), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Box(
+            Modifier.align(Alignment.BottomEnd).size(size * 0.32f).clip(CircleShape).background(ring).padding(size * 0.055f)
+                .clip(CircleShape).background(dot)
+        )
     }
 }
 

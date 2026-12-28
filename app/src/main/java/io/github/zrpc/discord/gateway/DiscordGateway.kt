@@ -149,7 +149,8 @@ class DiscordGateway(
     private var presenceJob: Job? = null
     private var stableJob: Job? = null
     private var desired: Presence? = null
-    private var lastPresenceAt = 0L
+    /** When the last presence updates went out, for the rate limit. */
+    private val sentAt = ArrayDeque<Long>()
 
     fun start() {
         scope.launch {
@@ -337,7 +338,7 @@ class DiscordGateway(
         connectedAt = clock()
         _state.value = GatewayState.Connected(user)
         AppLog.i(TAG, msg)
-        lastPresenceAt = 0
+        sentAt.clear()
         schedulePresence()
         // Only forgive earlier failures once the session has stayed up a while.
         // Resetting on READY itself kept the backoff at ~1 s when Discord drops
@@ -363,7 +364,7 @@ class DiscordGateway(
             put("compress", false)
             desired?.let { put("presence", presenceJson(it)) }
         }
-        send(OP_IDENTIFY, d, logLabel = "IDENTIFY as ${c.label} (token redacted)")
+        send(OP_IDENTIFY, d, logLabel = "IDENTIFY as ${c.label} (token redacted)" + desired?.let(::imagesLabel).orEmpty())
     }
 
     private fun sendResume(token: String) {
@@ -416,14 +417,24 @@ class DiscordGateway(
     private fun schedulePresence() {
         if (!ready) return
         presenceJob?.cancel()
-        val wait = (lastPresenceAt + MIN_PRESENCE_GAP_MS - clock()).coerceAtLeast(0)
+        // Discord allows 5 updates per 20 s. A short burst is fine, so a cover can
+        // follow its song title right away; only a full window has to wait.
+        val now = clock()
+        while (sentAt.isNotEmpty() && now - sentAt.first() >= PRESENCE_WINDOW_MS) sentAt.removeFirst()
+        val wait = if (sentAt.size < PRESENCE_BURST) PRESENCE_SETTLE_MS else sentAt.first() + PRESENCE_WINDOW_MS - now
         presenceJob = scope.launch {
             delay(wait)
             val p = desired ?: Presence(status = "online")
             send(OP_PRESENCE, presenceJson(p),
-                logLabel = "Presence: ${p.activities.firstOrNull()?.name ?: "cleared"} · ${p.status}")
-            lastPresenceAt = clock()
+                logLabel = "Presence: ${p.activities.firstOrNull()?.name ?: "cleared"} · ${p.status}" + imagesLabel(p))
+            sentAt.addLast(clock())
         }
+    }
+
+    /** The exact image values in the frame, for the log. */
+    private fun imagesLabel(p: Presence): String {
+        val a = p.activities.firstOrNull() ?: return ""
+        return " · large_image=${a.assets?.largeImage ?: "none"} · small_image=${a.assets?.smallImage ?: "none"}"
     }
 
     private fun send(op: Int, d: JsonElement, logLabel: String? = null, quiet: Boolean = false) {
@@ -507,7 +518,10 @@ class DiscordGateway(
     companion object {
         const val DEFAULT_URL = "wss://gateway.discord.gg"
         private const val TAG = "Gateway"
-        private const val MIN_PRESENCE_GAP_MS = 4_500L
+        private const val PRESENCE_WINDOW_MS = 20_000L
+        private const val PRESENCE_BURST = 4
+        /** Players fire several events per song change; send only the last one. */
+        private const val PRESENCE_SETTLE_MS = 300L
         private const val MAX_BACKOFF_MS = 60_000L
         private const val MAX_RETRY_AFTER_S = 600L
         private const val MAX_PROTOCOL_ERRORS = 3

@@ -39,7 +39,7 @@ data class ConsoleConfig(
 
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val appLock: Boolean = false,
     val secureEverywhere: Boolean = false,
     /** Never blank: falls back to Zrpc's built-in Discord application, like Kizzy does. */

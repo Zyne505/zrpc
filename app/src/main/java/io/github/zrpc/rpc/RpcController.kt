@@ -28,6 +28,10 @@ class RpcController(private val context: Context) {
     private val _activity = MutableStateFlow<Activity?>(null)
     val activity: StateFlow<Activity?> = _activity.asStateFlow()
 
+    /** When a scheduled Custom RPC will appear, or null when nothing is waiting. */
+    private val _scheduledFor = MutableStateFlow<Long?>(null)
+    val scheduledFor: StateFlow<Long?> = _scheduledFor.asStateFlow()
+
     private val _authFailed = MutableStateFlow(false)
     val authFailed: StateFlow<Boolean> = _authFailed.asStateFlow()
 
@@ -44,6 +48,7 @@ class RpcController(private val context: Context) {
     internal fun setMode(m: RpcMode?) { _mode.value = m }
     internal fun setGateway(s: GatewayState) { _gateway.value = s }
     internal fun setActivity(a: Activity?) { _activity.value = a }
+    internal fun setScheduledFor(at: Long?) { _scheduledFor.value = at }
     internal fun setAuthFailed() { _authFailed.value = true }
     fun acknowledgeAuthFailure() { _authFailed.value = false }
 }

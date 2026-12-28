@@ -31,6 +31,8 @@ import io.github.zrpc.rpc.RpcMode
 import io.github.zrpc.rpc.source.MediaInfo
 import io.github.zrpc.ui.LocalContainer
 import io.github.zrpc.ui.components.ZrpcScaffold
+import io.github.zrpc.ui.components.MasterSwitch
+import io.github.zrpc.ui.theme.accent
 import io.github.zrpc.ui.components.PermissionCard
 import io.github.zrpc.ui.components.ScreenColumn
 import io.github.zrpc.ui.components.SectionCard
@@ -59,7 +61,7 @@ fun MediaRpcScreen(settings: AppSettings, onBack: () -> Unit) {
                 hasAccess,
             ) { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
 
-            SwitchRow("Enable Media RPC", checked = running == RpcMode.MEDIA, enabled = hasAccess) { on ->
+            MasterSwitch("Enable Media RPC", checked = running == RpcMode.MEDIA, enabled = hasAccess, accent = RpcMode.MEDIA.accent()) { on ->
                 if (on) container.controller.start(RpcMode.MEDIA) else container.controller.stop()
             }
 

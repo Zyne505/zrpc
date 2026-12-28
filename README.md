@@ -55,7 +55,7 @@ See [SECURITY.md](SECURITY.md) for the full model and limits.
 
 - **URL** (`https://...`): proxied through Discord's external-assets API on discord.com.
 - **Asset name**: an image uploaded to your Discord application's Rich Presence art assets.
-- **Gallery image / app icons / album art**: uploaded to catbox.moe so Discord can fetch them. Requires *Allow image uploads*. Uploads are **public** and never include your token. App icons default to Play Store icons, which need no upload.
+- **Gallery image / app icons / album art**: uploaded to a public image host (atm.rip, qu.ax or catbox.moe) so Discord can fetch them. App icons and album art require *Allow image uploads*; gallery images you pick are always uploaded. Uploads are **public** and never include your token. App icons default to Play Store icons, which need no upload.
 
 ## Building
 

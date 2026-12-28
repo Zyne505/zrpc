@@ -17,7 +17,7 @@ Nothing else ever receives it. This is enforced in code (`security/TokenGuard.kt
 ## What we deliberately don't do
 
 - No analytics, telemetry, or crash upload. Crash reports stay on the device until you choose to share them, and they're redacted.
-- No third-party server of our own. Image uploads (opt-in) go to catbox.moe without any account data.
+- No third-party server of our own. Images go to a public image host (atm.rip, qu.ax or catbox.moe) without any account data: gallery images when you pick them, app icons and album art only if you turn on *Allow image uploads*.
 - No `QUERY_ALL_PACKAGES`; only launchable apps are visible.
 - No `addJavascriptInterface` in the login WebView, and remote WebView debugging is disabled.
 

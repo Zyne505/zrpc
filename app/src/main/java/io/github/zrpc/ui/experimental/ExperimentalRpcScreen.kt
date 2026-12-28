@@ -19,6 +19,8 @@ import io.github.zrpc.data.AppSettings
 import io.github.zrpc.rpc.RpcMode
 import io.github.zrpc.ui.LocalContainer
 import io.github.zrpc.ui.components.ZrpcScaffold
+import io.github.zrpc.ui.components.MasterSwitch
+import io.github.zrpc.ui.theme.accent
 import io.github.zrpc.ui.components.PermissionCard
 import io.github.zrpc.ui.components.ScreenColumn
 import io.github.zrpc.ui.components.SectionCard
@@ -55,7 +57,7 @@ fun ExperimentalRpcScreen(settings: AppSettings, onBack: () -> Unit) {
             PermissionCard("Notification access", "Needed to see what's playing.", notif) {
                 ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
-            SwitchRow("Enable Experimental RPC", checked = running == RpcMode.EXPERIMENTAL, enabled = usage || notif) { on ->
+            MasterSwitch("Enable Experimental RPC", checked = running == RpcMode.EXPERIMENTAL, enabled = usage || notif, accent = RpcMode.EXPERIMENTAL.accent()) { on ->
                 if (on) container.controller.start(RpcMode.EXPERIMENTAL) else container.controller.stop()
             }
             SectionHeader("When an app is open")

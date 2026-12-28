@@ -2,6 +2,7 @@ package io.github.zrpc.ui.custom
 
 import android.content.Intent
 import android.net.Uri
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,12 +12,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Delete
@@ -24,25 +28,25 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,6 +63,7 @@ import io.github.zrpc.data.ActivityBuilder
 import io.github.zrpc.data.AppSettings
 import io.github.zrpc.data.ResolvedImages
 import io.github.zrpc.data.RpcConfig
+import io.github.zrpc.data.StartTime
 import io.github.zrpc.discord.model.ActivityType
 import io.github.zrpc.discord.model.StatusDisplay
 import io.github.zrpc.rpc.RpcMode
@@ -66,12 +71,15 @@ import io.github.zrpc.ui.LocalContainer
 import io.github.zrpc.ui.components.DropdownField
 import io.github.zrpc.ui.components.ZrpcScaffold
 import io.github.zrpc.ui.components.PresencePreview
+import io.github.zrpc.ui.components.RunBar
 import io.github.zrpc.ui.components.ScreenColumn
 import io.github.zrpc.ui.components.SectionCard
 import io.github.zrpc.ui.components.SectionHeader
 import io.github.zrpc.ui.components.SwitchRow
 import io.github.zrpc.ui.home.rememberUser
+import io.github.zrpc.ui.home.timeText
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,7 +92,13 @@ fun CustomRpcScreen(settings: AppSettings, onBack: () -> Unit) {
     val saved by container.configs.saved.collectAsState()
     val user = rememberUser()
 
-    var cfg by remember { mutableStateOf(settings.lastCustom) }
+    // The start time lives in its own state, so saved and exported configs never carry an old one.
+    var cfg by remember { mutableStateOf(settings.lastCustom.copy(startMs = null, endMs = null)) }
+    var startAt by remember {
+        val last = settings.lastCustom
+        mutableStateOf(last.startMs?.takeIf { last.endMs == null && (isRunning || StartTime.isToday(it)) })
+    }
+    var pickTime by remember { mutableStateOf(false) }
     var endInMinutes by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
@@ -113,19 +127,19 @@ fun CustomRpcScreen(settings: AppSettings, onBack: () -> Unit) {
     }
 
     fun applyAndRun() {
-        val minutes = endInMinutes.toLongOrNull()
-        val now = System.currentTimeMillis()
-        val final = if (cfg.timestamps && minutes != null && minutes > 0) cfg.copy(startMs = now, endMs = now + minutes * 60_000) else cfg.copy(startMs = null, endMs = null)
+        val final = StartTime.apply(cfg, startAt, endInMinutes.toLongOrNull())
+        val waitsFor = StartTime.scheduled(final)
         scope.launch {
             container.settings.setLastCustom(final)
-            if (!isRunning) container.controller.start(RpcMode.CUSTOM) else toast("Presence updated")
+            if (!isRunning) container.controller.start(RpcMode.CUSTOM)
+            if (waitsFor != null) toast("Presence starts at ${ctx.timeText(waitsFor)}") else if (isRunning) toast("Presence updated")
         }
     }
 
     val appId = cfg.applicationId.ifBlank { settings.applicationId }
-    val previewActivity = remember(cfg, appId) {
+    val previewActivity = remember(cfg, appId, startAt) {
         // Gallery images (content://) are shown straight from the phone; they're uploaded when the presence starts.
-        ActivityBuilder.build(cfg, ResolvedImages(cfg.largeImage.ifBlank { null }, cfg.smallImage.ifBlank { null }), appId)
+        ActivityBuilder.build(cfg.copy(startMs = startAt), ResolvedImages(cfg.largeImage.ifBlank { null }, cfg.smallImage.ifBlank { null }), appId)
     }
 
     ZrpcScaffold(
@@ -139,22 +153,17 @@ fun CustomRpcScreen(settings: AppSettings, onBack: () -> Unit) {
                 DropdownMenuItem(text = { Text("Save config…") }, leadingIcon = { Icon(Icons.Filled.Save, null) }, onClick = { menu = false; saveDialog = true })
                 DropdownMenuItem(text = { Text("Import from file") }, leadingIcon = { Icon(Icons.Filled.FileDownload, null) }, onClick = { menu = false; importer.launch(arrayOf("application/json", "text/*")) })
                 DropdownMenuItem(text = { Text("Export to file") }, leadingIcon = { Icon(Icons.Filled.FileUpload, null) }, onClick = { menu = false; exporter.launch("${cfg.name.ifBlank { "presence" }}.json") })
-                DropdownMenuItem(text = { Text("Reset form") }, leadingIcon = { Icon(Icons.Filled.Delete, null) }, onClick = { menu = false; cfg = RpcConfig() })
+                DropdownMenuItem(text = { Text("Reset form") }, leadingIcon = { Icon(Icons.Filled.Delete, null) }, onClick = { menu = false; cfg = RpcConfig(); startAt = null })
             }
         },
         bottomBar = {
-            BottomAppBar {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (isRunning) {
-                        OutlinedButton(onClick = container.controller::stop, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop")
-                        }
-                    }
-                    Button(onClick = ::applyAndRun, modifier = Modifier.weight(1f), enabled = cfg.name.isNotBlank()) {
-                        Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (isRunning) "Update" else "Start")
-                    }
-                }
+            val waitsFor = StartTime.scheduled(cfg.copy(startMs = startAt))
+            val label = when {
+                waitsFor != null -> "Start at ${ctx.timeText(waitsFor)}"
+                isRunning -> "Update"
+                else -> "Start"
             }
+            RunBar(isRunning, cfg.name.isNotBlank(), label, container.controller::stop, ::applyAndRun)
         },
     ) { padding ->
         ScreenColumn(padding) {
@@ -198,8 +207,9 @@ fun CustomRpcScreen(settings: AppSettings, onBack: () -> Unit) {
 
             SectionHeader("Time & party")
             SectionCard {
-                SwitchRow("Show elapsed time", "Counts up from when you press Start", cfg.timestamps) { cfg = cfg.copy(timestamps = it) }
+                SwitchRow("Show elapsed time", "A timer next to your presence", cfg.timestamps) { cfg = cfg.copy(timestamps = it) }
                 if (cfg.timestamps) {
+                    StartTimeRow(startAt, onNow = { startAt = null }, onPick = { pickTime = true })
                     Field("Countdown instead (minutes, optional)", endInMinutes, keyboard = KeyboardType.Number) { endInMinutes = it.filter(Char::isDigit) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -218,6 +228,14 @@ fun CustomRpcScreen(settings: AppSettings, onBack: () -> Unit) {
                     supporting = "Leave empty to use the one from Settings") { cfg = cfg.copy(applicationId = it.filter(Char::isDigit)) }
             }
         }
+    }
+
+    if (pickTime) {
+        StartTimeDialog(
+            initial = startAt,
+            onDismiss = { pickTime = false },
+            onPicked = { startAt = it; pickTime = false },
+        )
     }
 
     if (showPresets) {
@@ -272,6 +290,67 @@ fun CustomRpcScreen(settings: AppSettings, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { saveDialog = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun StartTimeRow(startAt: Long?, onNow: () -> Unit, onPick: () -> Unit) {
+    val ctx = LocalContext.current
+    Column {
+        Text("Start from", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = startAt == null, onClick = onNow, label = { Text("When I press Start") })
+            FilterChip(
+                selected = startAt != null,
+                onClick = onPick,
+                label = { Text(startAt?.let { ctx.timeText(it) } ?: "Pick a time") },
+                leadingIcon = { Icon(Icons.Filled.Schedule, null, Modifier.size(FilterChipDefaults.IconSize)) },
+            )
+        }
+        if (startAt != null) Text(
+            startHint(startAt, ctx.timeText(startAt)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Says what a picked time will do, e.g. "Shows 2 h 0 min elapsed". */
+private fun startHint(at: Long, time: String): String {
+    val now = System.currentTimeMillis()
+    val min = kotlin.math.abs(at - now) / 60_000
+    val span = if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
+    return when {
+        at > now -> "Waits $span, then your presence starts at $time"
+        StartTime.isToday(at, now) -> "Shows $span elapsed"
+        else -> "Yesterday, shows $span elapsed"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StartTimeDialog(initial: Long?, onDismiss: () -> Unit, onPicked: (Long) -> Unit) {
+    val ctx = LocalContext.current
+    val begin = remember { Calendar.getInstance().apply { if (initial != null) timeInMillis = initial } }
+    val state = rememberTimePickerState(begin.get(Calendar.HOUR_OF_DAY), begin.get(Calendar.MINUTE), DateFormat.is24HourFormat(ctx))
+    var yesterday by remember { mutableStateOf(initial != null && !StartTime.isToday(initial)) }
+    val picked = StartTime.at(state.hour, state.minute, yesterday)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Start from") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !yesterday, onClick = { yesterday = false }, label = { Text("Today") })
+                    FilterChip(selected = yesterday, onClick = { yesterday = true }, label = { Text("Yesterday") })
+                }
+                Spacer(Modifier.height(12.dp))
+                TimePicker(state)
+                Text(startHint(picked, ctx.timeText(picked)), style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPicked(picked) }) { Text("Set time") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

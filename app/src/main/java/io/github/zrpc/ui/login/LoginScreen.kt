@@ -63,7 +63,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -76,6 +75,7 @@ import io.github.zrpc.security.TokenFormat
 import io.github.zrpc.security.WebSessionWiper
 import io.github.zrpc.ui.LocalContainer
 import io.github.zrpc.ui.components.InfoCard
+import io.github.zrpc.ui.components.ZrpcMark
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -162,7 +162,8 @@ private fun ChooseStep(onWeb: () -> Unit, onPaste: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Zrpc", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        ZrpcMark(76.dp)
+        Text("Zrpc", style = MaterialTheme.typography.displaySmall)
         Text(
             "Discord Rich Presence for Android, with your token locked down.",
             style = MaterialTheme.typography.bodyLarge,

@@ -111,8 +111,8 @@ fun SettingsScreen(s: AppSettings, onBack: () -> Unit, openAbout: () -> Unit) {
             SectionCard {
                 SwitchRow(
                     "Allow image uploads",
-                    "App icons and album art are uploaded to catbox.moe automatically so Discord can show them. " +
-                        "Gallery images you pick are always uploaded. Uploads are PUBLIC and never include your token.",
+                    "App icons and album art are uploaded to a public image host (atm.rip or qu.ax) automatically so Discord can show them. " +
+                        "Gallery images you pick are always uploaded (catbox.moe is the backup for those). Uploads are PUBLIC and never include your token.",
                     s.allowImageUpload,
                 ) { scope.launch { repo.setAllowImageUpload(it) } }
                 SwitchRow(

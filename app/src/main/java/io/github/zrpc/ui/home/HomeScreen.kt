@@ -1,37 +1,47 @@
 package io.github.zrpc.ui.home
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,17 +51,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.zrpc.data.AppSettings
+import io.github.zrpc.data.StartTime
+import io.github.zrpc.discord.gateway.GatewayState
+import io.github.zrpc.discord.model.Activity
 import io.github.zrpc.discord.model.DiscordUser
 import io.github.zrpc.log.CrashHandler
 import io.github.zrpc.rpc.RpcMode
@@ -64,6 +83,9 @@ import io.github.zrpc.ui.components.PresencePreview
 import io.github.zrpc.ui.components.ScreenColumn
 import io.github.zrpc.ui.components.SectionHeader
 import io.github.zrpc.ui.components.describe
+import io.github.zrpc.ui.theme.accent
+import kotlinx.coroutines.launch
+import java.util.Date
 
 fun RpcMode.icon(): ImageVector = when (this) {
     RpcMode.CUSTOM -> Icons.Filled.Brush
@@ -93,6 +115,8 @@ fun HomeScreen(settings: AppSettings, open: (String) -> Unit) {
     val mode by controller.mode.collectAsState()
     val gw by controller.gateway.collectAsState()
     val activity by controller.activity.collectAsState()
+    val scheduledFor by controller.scheduledFor.collectAsState()
+    val scope = rememberCoroutineScope()
     val authFailed by controller.authFailed.collectAsState()
     val user = rememberUser()
     var crash by remember { mutableStateOf(CrashHandler.pending(ctx)) }
@@ -127,35 +151,33 @@ fun HomeScreen(settings: AppSettings, open: (String) -> Unit) {
                 )
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = MaterialTheme.shapes.extraLarge,
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GatewayStatusDot(gw)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            mode?.title ?: "Nothing running",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (mode != null) TextButton(onClick = controller::stop) { Text("Stop") }
-                    }
-                    Text(gw.describe(), style = MaterialTheme.typography.bodySmall)
-                    if (mode != null) PresencePreview(activity = activity, user = user)
-                }
-            }
+            NowCard(
+                mode = mode,
+                gateway = gw,
+                scheduledFor = scheduledFor,
+                user = user,
+                activity = activity,
+                onStop = controller::stop,
+            )
 
             SectionHeader("Presence modes")
-            RpcMode.entries.forEach { m ->
-                ModeCard(
-                    mode = m,
-                    running = mode == m,
-                    onOpen = { open(Routes.mode(m)) },
-                    onToggle = { on -> if (on) controller.start(m) else controller.stop() },
-                )
+            val toggle: (RpcMode, Boolean) -> Unit = { m, on ->
+                if (!on) controller.stop() else scope.launch {
+                    // A start time picked on an earlier day would show a huge timer: start fresh instead.
+                    val last = settings.lastCustom
+                    if (m == RpcMode.CUSTOM && last.startMs?.let { StartTime.isToday(it) } == false) {
+                        container.settings.setLastCustom(last.copy(startMs = null, endMs = null))
+                    }
+                    controller.start(m)
+                }
+            }
+            ModeTile(RpcMode.CUSTOM, mode == RpcMode.CUSTOM, { open(Routes.mode(RpcMode.CUSTOM)) }, { toggle(RpcMode.CUSTOM, it) }, Modifier.fillMaxWidth())
+            RpcMode.entries.filter { it != RpcMode.CUSTOM }.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { m ->
+                        ModeTile(m, mode == m, { open(Routes.mode(m)) }, { toggle(m, it) }, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
             }
         }
     }
@@ -192,25 +214,98 @@ fun HomeScreen(settings: AppSettings, open: (String) -> Unit) {
     }
 }
 
+/** What Discord shows right now: the hero of the home screen. */
 @Composable
-private fun ModeCard(mode: RpcMode, running: Boolean, onOpen: () -> Unit, onToggle: (Boolean) -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(onClick = onOpen),
-        colors = CardDefaults.cardColors(
-            containerColor = if (running) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        shape = MaterialTheme.shapes.large,
+private fun NowCard(
+    mode: RpcMode?,
+    gateway: GatewayState,
+    scheduledFor: Long?,
+    user: DiscordUser?,
+    activity: Activity?,
+    onStop: () -> Unit,
+) {
+    val accent = mode?.accent() ?: MaterialTheme.colorScheme.primary
+    val glow by animateColorAsState(accent.copy(alpha = if (mode != null) 0.30f else 0.16f), label = "glow")
+    val base = MaterialTheme.colorScheme.surfaceContainerLow
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(base)
+            .background(Brush.linearGradient(listOf(glow, Color.Transparent)))
+            .padding(18.dp)
+            .animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp)) {
-                Icon(mode.icon(), null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(8.dp))
-            }
-            Spacer(Modifier.width(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(mode.title, style = MaterialTheme.typography.titleMedium)
-                Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    mode?.title ?: "Hey, ${user?.displayName ?: "there"}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GatewayStatusDot(gateway)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (mode == null) "Nothing on your profile yet. Turn on a mode below." else gateway.describe(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Switch(checked = running, onCheckedChange = onToggle)
+            if (mode != null) FilledTonalButton(onClick = onStop) { Text("Stop") }
+        }
+        if (scheduledFor != null) {
+            val ctx = LocalContext.current
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Schedule, null, tint = accent)
+                Spacer(Modifier.width(10.dp))
+                Text("Starts at ${ctx.timeText(scheduledFor)}", style = MaterialTheme.typography.titleMedium)
+            }
+        } else if (mode != null) {
+            PresencePreview(activity = activity, user = user)
         }
     }
 }
+
+/** A mode in its own color. Tap to open it, flip the switch to run it. */
+@Composable
+private fun ModeTile(mode: RpcMode, running: Boolean, onOpen: () -> Unit, onToggle: (Boolean) -> Unit, modifier: Modifier) {
+    val accent = mode.accent()
+    val container by animateColorAsState(
+        if (running) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerLow, label = "tile",
+    )
+    Surface(
+        onClick = onOpen,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = container,
+        border = if (running) BorderStroke(1.dp, accent.copy(alpha = 0.6f)) else null,
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(mode.icon(), null, tint = accent) }
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = running,
+                    onCheckedChange = onToggle,
+                    colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.semantics { contentDescription = mode.title },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(mode.title, style = MaterialTheme.typography.titleMedium)
+            Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** "5:00 PM" or "17:00", following the phone's clock setting. */
+fun Context.timeText(ms: Long): String = DateFormat.getTimeFormat(this).format(Date(ms))

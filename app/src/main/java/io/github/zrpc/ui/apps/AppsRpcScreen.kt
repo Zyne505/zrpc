@@ -42,8 +42,9 @@ import io.github.zrpc.rpc.RpcMode
 import io.github.zrpc.rpc.source.InstalledApp
 import io.github.zrpc.ui.LocalContainer
 import io.github.zrpc.ui.components.ZrpcScaffold
+import io.github.zrpc.ui.components.MasterSwitch
+import io.github.zrpc.ui.theme.accent
 import io.github.zrpc.ui.components.PermissionCard
-import io.github.zrpc.ui.components.SwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,11 +83,12 @@ fun AppsRpcScreen(settings: AppSettings, onBack: () -> Unit) {
                         "Android only tells apps what's in the foreground with Usage access. Nothing else is read.",
                         hasUsage,
                     ) { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                    SwitchRow(
+                    MasterSwitch(
                         "Enable App Detection",
                         "${enabled.size} app(s) selected",
                         checked = running == RpcMode.APPS,
                         enabled = hasUsage,
+                        accent = RpcMode.APPS.accent(),
                     ) { on -> if (on) container.controller.start(RpcMode.APPS) else container.controller.stop() }
                     OutlinedTextField(
                         value = query, onValueChange = { query = it },
